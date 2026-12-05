@@ -53,6 +53,19 @@ def get_all_coefs_having_legendre_values(y_arr, theta_arr = None, max_l = None, 
                                     y_arr * _sin_theta * _P_l[ell] )
     return a_l
 
+def get_all_legendre_coefs_many(theta_arr, y_2d, max_l, ells = None):
+    '''get_all_legendre_coefs for many curves at once (rows of y_2d), same arithmetic per row:
+    (2l+1)/2 * trapezoid( y * sin(theta) * P_l(cos theta) ). Returns (nrows, len(ells)).'''
+    y_2d  = np.atleast_2d(y_2d)
+    ells  = np.arange(max_l + 1) if ells is None else np.asarray(ells)
+    dx    = theta_arr[1:] - theta_arr[:-1]
+    sin_t = np.sin(theta_arr)
+    out   = np.empty((len(y_2d), len(ells)))
+    for j, l in enumerate(ells):
+        f = y_2d * sin_t * legendre(l, np.cos(theta_arr))
+        out[:, j] = (2*l + 1)/2 * np.sum(0.5 * (f[:, 1:] + f[:, :-1]) * dx, axis = 1)
+    return out
+
 def get_single_legendre_modulation(theta_arr, y_arr, l):
     y_norm = get_normalized_to_mean(y_arr)
     return get_single_legendre_coef(theta_arr, y_norm, l)

@@ -5,6 +5,7 @@ from . import (
     dtypes,
     file_reader,
     geometry,
+    local_measure,
     map_utils,
     math_utils,
     measure,

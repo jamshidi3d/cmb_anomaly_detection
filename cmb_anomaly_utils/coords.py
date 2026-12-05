@@ -31,12 +31,12 @@ def average_lon(lon_arr):
     y_mean = np.mean(y)
     return np.degrees(np.arctan2(y_mean, x_mean))
 
-#TODO
 def average_dir_by_zphi(dir_lat : np.ndarray, dir_lon : np.ndarray):
-    z_arr    = np.cos(90 - dir_lat)
+    '''lat, lon in degrees -> mean lat (from mean z = sin(lat)) and circular-mean lon, in degrees'''
+    z_arr    = np.sin(np.radians(dir_lat))
     z_mean   = np.mean(z_arr)
     lon_mean = average_lon(dir_lon)
-    lat_mean = np.arccos(z_mean)
+    lat_mean = np.degrees(np.arcsin(z_mean))
     return lat_mean, lon_mean
 
 def average_dir_by_xyz(dir_lat : np.ndarray, dir_lon : np.ndarray, dir_weights : np.ndarray = None):
@@ -88,9 +88,7 @@ def convert_xyz_to_polar(vec_ndarray):
     x, y, z = separate_xyz(vec_ndarray)
     theta   = np.arccos(z)
     phi     = np.arctan2(y, x)
-    lat, lon = 90 - np.degrees(theta), np.degrees(phi)
-    while lon < 0:
-        lon += 360
+    lat, lon = 90 - np.degrees(theta), np.mod(np.degrees(phi), 360)
     return lat, lon
 
 def rotate_angle_axis(vec_ndarray, angle, axis):

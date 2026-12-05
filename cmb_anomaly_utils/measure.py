@@ -101,6 +101,9 @@ def calc_kurtosis(patch1:PixMap, patch2:PixMap = None, **kwargs):
 def calc_mu4(patch1:PixMap, patch2:PixMap = None, **kwargs):
     return su.mu4_pixmap(patch1)
 
+def calc_k4(patch1:PixMap, patch2:PixMap = None, **kwargs):
+    return su.k4_pixmap(patch1)
+
 
 
 func_dict = {
@@ -108,6 +111,7 @@ func_dict = {
     const.SKEWNESS_FLAG:    calc_skewness,
     const.KURTOSIS_FLAG:    calc_kurtosis,
     const.MU4_FLAG:         calc_mu4,
+    const.K4_FLAG:          calc_k4,
     const.D_MEAN2_FLAG:     calc_dmean2,
     const.NORM_CORR_FLAG:   calc_norm_corr,
     const.VAR_FLAG:         calc_var,
@@ -190,6 +194,115 @@ def get_stripe_measure(sky_pix:PixMap, **kwargs):
                            np.minimum(ang, 180 - ang))
         measure_results[i] = measure_func(stripe, rest_of_sky, **_kwargs)
     return measure_results
+
+
+#---------- Vectorised profiles about per-map axes ----------
+def _axis_profile_selections(z, geom_flag, geom_range, stripe_thickness):
+    '''Boolean selections (nsamples, npix) of get_stripe_measure / get_cap_measure for rotated z.
+    Returns (sel, rest): stripe & rest-of-sky, or top cap & bottom cap.'''
+    if geom_flag == const.STRIPE_FLAG:
+        starts, _, ends = geom.get_stripe_limits(stripe_thickness, geom_range)
+        z_start = coords.angle_to_z(starts)[:, None]
+        z_stop  = coords.angle_to_z(ends)[:, None]
+        sel = (z_start >= z[None, :]) * (z[None, :] >= z_stop)
+    elif geom_flag == const.CAP_FLAG:
+        z_border = coords.angle_to_z(np.asarray(geom_range))[:, None]
+        sel = z[None, :] > z_border
+    else:
+        raise ValueError(f"geometry {geom_flag} not supported")
+    return sel, np.logical_not(sel)
+
+
+def _visible_ratio(sel, visible):
+    '''PixMap.get_visible_pixels_ratio of each selection (NaN for an empty selection, as before).'''
+    n_all = sel.sum(axis = 1)
+    n_vis = (sel & visible[None, :]).sum(axis = 1)
+    with np.errstate(divide = 'ignore', invalid = 'ignore'):
+        return n_vis / n_all, n_vis
+
+
+def _masked_means(sel, visible, values):
+    '''mean_pix_map of each selection: the same stat_utils.fast_mean on the same visible values in the
+    same (ascending pixel) order as PixMap.extract_selection(...).data, so results are bit-identical;
+    0 if there are none.'''
+    keep = sel & visible[None, :]
+    out  = np.zeros(len(sel))
+    for j in range(len(sel)):
+        idx = np.flatnonzero(keep[j])
+        if idx.size:
+            out[j] = su.fast_mean(values[idx])
+    return out
+
+
+def axis_profile_measure(dummy_map: PixMap, values, axes_lat, axes_lon, **kwargs):
+    '''Vectorised equivalent of the notebook loop
+        for each map: dummy_map.raw_data = values[i]; dummy_map.change_pole(axis_i); get_measure(dummy_map)
+    for (geom_flag, measure_flag) = (STRIPE, MEAN) and (CAP, D_MEAN2).\n
+    The SAME dummy_map is rotated with change_pole in the same order as the loop (so pixel selections,
+    including exact ties, are those of the loop); only the per-sample measures are computed at once.
+    dummy_map.mask must already be set (as in the notebooks). Returns (nmaps, nsamples).\n
+    - kwargs: geom_flag - measure_flag - geom_range - stripe_thickness - min_pix_ratio'''
+    geom_flag     = kwargs.get(const.KEY_GEOM_FLAG)
+    measure_flag  = kwargs.get(const.KEY_MEASURE_FLAG)
+    geom_range    = kwargs.get(const.KEY_GEOM_RANGE, su.get_range())
+    thickness     = kwargs.get(const.KEY_STRIPE_THICKNESS, 20)
+    min_pix_ratio = kwargs.get(const.KEY_MIN_PIX_RATIO, 1)
+    if (geom_flag, measure_flag) not in ((const.STRIPE_FLAG, const.MEAN_FLAG), (const.CAP_FLAG, const.D_MEAN2_FLAG)):
+        raise ValueError(f"axis_profile_measure supports STRIPE/MEAN and CAP/DMEAN2, not {geom_flag}/{measure_flag}")
+    values  = np.atleast_2d(values)
+    visible = np.ones(values.shape[1], bool) if dummy_map.mask is None else np.logical_not(dummy_map.mask)
+    out     = np.empty((len(values), len(geom_range)))
+    for i in range(len(values)):
+        dummy_map.raw_data = values[i]
+        dummy_map.change_pole(axes_lat[i], axes_lon[i])
+        z = dummy_map.raw_pos[:, 2]
+        sel, rest = _axis_profile_selections(z, geom_flag, geom_range, thickness)
+        ratio, _  = _visible_ratio(sel, visible)
+        if geom_flag == const.STRIPE_FLAG:
+            res = _masked_means(sel, visible, values[i])
+            invalid = ratio < min_pix_ratio                       # NaN ratio (empty) passes, as before
+        else:
+            ratio_b, _ = _visible_ratio(rest, visible)
+            res = (_masked_means(sel, visible, values[i]) - _masked_means(rest, visible, values[i]))**2
+            invalid = (ratio < min_pix_ratio) | (ratio_b < min_pix_ratio)
+        res[invalid] = np.nan
+        out[i] = res
+    return out
+
+
+def top_cap_stats_by_direction(rot_map: PixMap, cap_angle, dir_lat, dir_lon, data_maps, stat_funcs,
+                               min_pix_ratio):
+    '''Equivalent of the per-direction cap loop of the notebooks without building PixMaps:
+        rot_map.change_pole(direction)  (same object, same order -> same selections, incl. ties)
+        top = rotated z > cos(cap_angle);  NaN if the visible fraction of top < min_pix_ratio
+        stat(visible top values of each map)
+    - data_maps: list of full-sky arrays (RING), masked with rot_map.mask\n
+    - stat_funcs: {name: f(list of visible-top arrays, one per map) -> float}; pass the same statistic
+      functions as the original code (e.g. stat_utils.fast_var) for bit-identical results\n
+    Returns {name: (ndir,) array}.'''
+    visible = None if rot_map.mask is None else np.logical_not(rot_map.mask)
+    z_cap   = coords.angle_to_z(cap_angle)
+    out     = {name: np.empty(len(dir_lat)) for name in stat_funcs}
+    for i in range(len(dir_lat)):
+        rot_map.change_pole(dir_lat[i], dir_lon[i])
+        top = rot_map.raw_pos[:, 2] > z_cap
+        if visible is None:
+            ratio, idx = 1.0, np.flatnonzero(top)
+        else:
+            n_all = np.count_nonzero(top)
+            idx   = np.flatnonzero(top & visible)
+            with np.errstate(divide = 'ignore', invalid = 'ignore'):
+                ratio = np.float64(idx.size) / n_all
+        invalid = ratio < min_pix_ratio
+        vals = [np.asarray(m)[idx] for m in data_maps]
+        for name, f in stat_funcs.items():
+            out[name][i] = np.nan if invalid else f(vals)
+    return out
+
+
+def _var_like_var_pix_map(arr):
+    '''stat_utils.var_pix_map on an already-extracted array (0 if empty).'''
+    return 0 if len(arr) == 0 else su.fast_var(arr)
 
 
 # Handy Function to Compute Measures with Common Stripe Limits

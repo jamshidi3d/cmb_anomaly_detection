@@ -17,12 +17,13 @@ def get_dipole_amplitude(pix_map:PixMap):
     amplitude = np.sqrt(np.dot(res[1], res[1]))
     return amplitude
 
-# TODO The function get_pix_by_ang has to be checked
 def get_dipole_direction_index(pix_map:PixMap, dir_nside = 16):
+    '''Pixel index (at dir_nside) of the fitted dipole direction, as a Python int
+    (NumPy >= 2.4 no longer converts the size-1 array healpy returns into a scalar).'''
     res = hp.fit_dipole(pix_map.raw_data)
     direction = hp.vec2ang(res[1], lonlat=True)
     lon, lat = direction[0], direction[1]
-    return coords.get_pix_by_ang(dir_nside, lat, lon)
+    return int(np.ravel(coords.get_pix_by_ang(dir_nside, lat, lon))[0])
 
 # ------ High Pass Low Ell Filtering ------
 def butterworth_hpf(ell, l0_filter):

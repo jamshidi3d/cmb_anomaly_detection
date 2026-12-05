@@ -1,6 +1,6 @@
 import numpy as np
 import concurrent.futures
-from scipy.stats import skew, kurtosis, moment as central_moment
+from scipy.stats import skew, kurtosis, kstat, moment as central_moment
 from numba import njit, prange
 
 from .dtypes import PixMap
@@ -69,7 +69,7 @@ def parallel_correlation_pix_map(pix_map:PixMap, **kwargs):
     _pix_map = pix_map.copy()
     if mode == const.TPCF_TT:
         _pix_map.data = _pix_map.data - np.mean(_pix_map.data)
-    chunk_size = round(len(_pix_map.data) / ndata_chunks)
+    chunk_size = int(np.ceil(len(_pix_map.data) / ndata_chunks))
     processes = []
     with concurrent.futures.ProcessPoolExecutor() as exec:
         for i in range(ndata_chunks):
@@ -149,3 +149,8 @@ def kurtosis_pixmap(pix_map:PixMap):
 def mu4_pixmap(pix_map:PixMap):
     _data = pix_map.data
     return central_moment(_data, order=4)
+
+def k4_pixmap(pix_map:PixMap):
+    '''Unbiased k-statistic estimator of the 4th cumulant'''
+    _data = pix_map.data
+    return kstat(_data, 4)

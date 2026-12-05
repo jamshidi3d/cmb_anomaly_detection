@@ -79,7 +79,8 @@ tex_unit_dict = {
     const.D_CORR2_FLAG:     r'$[\mu K]^4$',
     const.NORM_STD_FLAG:    r'',
     const.NORM_D_STD2_FLAG: r'',
-    const.MEAN_FLAG:        r'[\mu K]'
+    const.MEAN_FLAG:        r'[\mu K]',
+    const.K4_FLAG:          r'$[\mu K]^4$'
 }
 def get_ylabel_tex(**kwargs):
     return  get_measure_tex(**kwargs) +\

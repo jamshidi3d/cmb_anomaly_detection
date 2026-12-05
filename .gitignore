@@ -4,3 +4,5 @@
 **/input/
 **/Plot/
 *.blend1
+**/plot/
+**/benchmarks/

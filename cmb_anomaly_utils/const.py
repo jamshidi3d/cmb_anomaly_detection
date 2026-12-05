@@ -22,6 +22,7 @@ VAR_FLAG            = 'VAR'
 SKEWNESS_FLAG       = 'SKEWNESS'
 KURTOSIS_FLAG       = 'KURTOSIS'
 MU4_FLAG            = 'MU4'
+K4_FLAG             = 'K4'
 
 # ------- Observables -------
 OBS_T               = 'T'

@@ -78,8 +78,8 @@ def find_dir_by_average(all_dir_cap_anom,
     cap_index   = su.find_nearest_index(geom_range, dir_cap_size)
     dir_weights = all_dir_cap_anom[:, cap_index]
     _filter     = su.get_top_cut_filter(dir_weights, top_ratio)
-    avg_lat, avg_lon    = coords.average_dir_by_xyz(all_dir_lat[_filter],
-                                                    all_dir_lon[_filter],
+    avg_lat, avg_lon    = coords.average_dir_by_xyz(dir_lat[_filter],
+                                                    dir_lon[_filter],
                                                     dir_weights[_filter])
     avg_i   = coords.get_pix_by_ang(nside, avg_lat, avg_lon)
     return dir_lat[avg_i], dir_lon[avg_i]
